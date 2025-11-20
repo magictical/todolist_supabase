@@ -42,6 +42,43 @@ export default function Home() {
   // Fetch todos from Supabase
   useEffect(() => {
     fetchTodos();
+
+    // Subscribe to realtime changes
+    const channel = supabase
+      .channel("todos_channel")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "todos",
+        },
+        (payload) => {
+          console.log("Realtime event received:", payload);
+
+          if (payload.eventType === "INSERT") {
+            setTodos((prev) => {
+              if (prev.some((todo) => todo.id === payload.new.id)) return prev;
+              return [payload.new as Todo, ...prev];
+            });
+          } else if (payload.eventType === "UPDATE") {
+            setTodos((prev) =>
+              prev.map((todo) =>
+                todo.id === payload.new.id ? (payload.new as Todo) : todo
+              )
+            );
+          } else if (payload.eventType === "DELETE") {
+            setTodos((prev) => prev.filter((todo) => todo.id !== payload.old.id));
+          }
+        }
+      )
+      .subscribe((status) => {
+        console.log("Subscription status:", status);
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const fetchTodos = async () => {
